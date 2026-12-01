@@ -99,9 +99,21 @@ not a charge.
 
 - **Spend cap**: an optional `limits.maxCostUsd` in the request becomes `--max-budget-usd`; Claude Code then stops
   with the result subtype `error_max_budget_usd`. Codex has no such limit.
+- **Time limits**: besides the hard deadline (`limits.timeoutMinutes`; `scripts/coding-deadline.sh` kills the account
+  then), a Claude run has two softer limits, set in `scripts/claude-run.sh`:
+  - *Per Bash call*: `BASH_DEFAULT_TIMEOUT_MS` (5 minutes) and `BASH_MAX_TIMEOUT_MS` (10 minutes, the most the agent
+    may ask for). Claude Code stops a longer command itself and the agent can react, so one hanging command cannot
+    use up the run.
+  - *Graceful end*: 3 minutes before the hard deadline a watchdog records the tool call that is still running, then
+    stops Claude Code (SIGTERM, SIGKILL 15 seconds later). The run then ends with the result status `failed`, error
+    `CODING_DEADLINE` and a summary naming that call (tool name and the first 200 characters of its command or file,
+    secret-shaped values masked); the step log has the same line (`diagnosis: CODING_DEADLINE: last tool call …`)
+    and the usage record the outcome `coding_deadline`. Changes made until then are collected as usual. The
+    remaining minutes leave room for collection before the hard kill.
 
 `scripts/test-claude-run.sh` runs a real Claude Code run against a stand-in API in CI, without API credentials, once
-with an API key and once (`HARNESS_TEST_CREDENTIAL=oauth`) with an OAuth token.
+with an API key, once (`HARNESS_TEST_CREDENTIAL=oauth`) with an OAuth token, and once
+(`HARNESS_TEST_SCENARIO=deadline`) with a hanging command that reaches the graceful end.
 
 ### Token usage
 
