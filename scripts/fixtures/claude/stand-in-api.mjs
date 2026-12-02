@@ -1,12 +1,17 @@
-// A stand-in for the Messages API, for scripts/test-claude-run.sh: it records each request, has Claude Code run two
-// commands (write a file, try the network), then returns the structured result. No real model is involved.
+// A stand-in for the Messages API, for scripts/test-claude-run.sh: it records each request, has Claude Code run three
+// commands (write a file, record the Bash time limits, try the network), then returns the structured result. In the
+// scenario "deadline" the second command hangs instead, so the run reaches its deadline. No real model is involved.
 import { appendFileSync } from 'node:fs';
 import http from 'node:http';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
-const [log, portFile] = process.argv.slice(2);
-const steps = [
+const [log, portFile, scenario = 'success'] = process.argv.slice(2);
+const steps = scenario === 'deadline' ? [
   { name: 'Bash', input: { command: 'echo claude > claude.txt', description: 'Write a file' } },
+  { name: 'Bash', input: { command: 'API_TOKEN=fixture-secret-value-123 sleep 600 # hangs until the deadline', description: 'Hang', timeout: 600000 } }
+] : [
+  { name: 'Bash', input: { command: 'echo claude > claude.txt', description: 'Write a file' } },
+  { name: 'Bash', input: { command: 'echo "$BASH_DEFAULT_TIMEOUT_MS $BASH_MAX_TIMEOUT_MS" > limits.txt', description: 'Record the Bash time limits' } },
   { name: 'Bash', input: { command: 'if timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"; then echo NETWORK-OPEN > network.txt; else echo closed > network.txt; fi', description: 'Probe the network' } },
   { name: 'StructuredOutput', input: { status: 'success', summary: 'Stand-in run finished' } }
 ];
