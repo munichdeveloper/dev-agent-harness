@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { browserCacheDirectory, claudeMessage, codingMessageSchema, codingPrompt, codingRequestSchema, codingWorkers, collectCodingArtifact, diffStat } from './coding.js';
+import { browserCacheDirectory, claudeMessage, codingPrompt, codingRequestSchema, codingWorkers, collectCodingArtifact, diffStat, fitMessage, workerMessageSchema } from './coding.js';
 import { claudeTrace, fitInsight, insightSchema, type Insight } from './insight.js';
 import { rejectionReason } from './rejection.js';
 import { claudeOutcome, codexSessionTokens, proxyUsageSchema, usageRecordSchema } from './usage.js';
@@ -41,16 +41,16 @@ async function main(): Promise<void> {
     const loopback = z.enum(['true', 'false']).parse(process.env.HARNESS_LOOPBACK || 'false') === 'true';
     await writeFile(resolve(directory, 'prompt.txt'), codingPrompt(request, loopback));
     // Claude Code validates against draft-07 and rejects the 2020-12 meta-schema reference; the schema itself is the same.
-    const { $schema, ...messageSchema } = z.toJSONSchema(codingMessageSchema);
+    const { $schema, ...messageSchema } = z.toJSONSchema(workerMessageSchema);
     await writeFile(resolve(directory, 'message.schema.json'), JSON.stringify(request.worker === 'claude' ? messageSchema : { $schema, ...messageSchema }));
     await appendFile(process.env.GITHUB_OUTPUT!, `directory=${directory}\nworker=${request.worker}\naccount=${codingWorkers[request.worker].account}\nmodel=${request.model}\neffort=${request.effort}\ntimeout=${request.limits.timeoutMinutes}\nbudget=${request.limits.maxCostUsd ?? ''}\nprofile=${loopback ? 'harness-loopback' : ':workspace'}\nloopback=${loopback}\n`);
   } else if (command === 'collect') {
     const request = codingRequestSchema.parse(JSON.parse(await readFile(resolve(directory, 'request.json'), 'utf8')));
     // Codex writes the message itself; for Claude the runner captured the print-mode result outside the worker's reach.
     const file = resolve(directory, request.worker === 'claude' ? 'claude.json' : 'output/message.json');
-    if ((await stat(file)).size > (request.worker === 'claude' ? 2000000 : 16000)) throw new Error('Message too large');
+    if ((await stat(file)).size > (request.worker === 'claude' ? 2000000 : 100000)) throw new Error('Message too large');
     const parsed = JSON.parse(await readFile(file, 'utf8'));
-    const message = request.worker === 'claude' ? claudeMessage(parsed) : parsed;
+    const message = request.worker === 'claude' ? claudeMessage(parsed) : fitMessage(parsed);
     const result = await collectCodingArtifact(request, process.env.HARNESS_WORKSPACE!, message);
     await writeFile(resolve(directory, 'output/artifact.json'), JSON.stringify(result));
     // Change size for the cost evaluation; best effort, never fails the collection.

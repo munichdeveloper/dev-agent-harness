@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { browserCacheDirectory, codingPrompt, dependencySentence, loopbackSentence, codingRequestSchema, collectCodingArtifact, validChangePath } from '../src/coding.js';
+import { browserCacheDirectory, codingPrompt, dependencySentence, loopbackSentence, codingRequestSchema, collectCodingArtifact, fitMessage, validChangePath, workerMessageSchema } from '../src/coding.js';
 
 const request = { contractVersion: '3.0', executionId: 'a'.repeat(32), worker: 'codex',
   task: { id: 'opaque:task-1', version: 'b'.repeat(64), description: 'Fix the bug', acceptanceCriteria: ['Tests pass'], contextReferences: [] },
@@ -106,4 +106,16 @@ it.runIf(process.platform !== 'win32')('refuses symlinks to files inside or outs
   const { dir, input } = await repository();
   await symlink(join(dir, 'original.txt'), join(dir, 'link.txt'));
   await expect(collectCodingArtifact(input, dir, message)).rejects.toThrow('Symlink');
+});
+it('keeps the changes of a run whose summary was too long, with the summary shortened (dev-agent-harness#28)', async () => {
+  const { dir, input } = await repository();
+  await writeFile(join(dir, 'original.txt'), 'after');
+  const summary = `${'Changed the dispatch and added tests. '.repeat(54)}`.trim(); // about 2051 characters
+  expect(summary.length).toBeGreaterThan(2000);
+  expect(workerMessageSchema.safeParse({ status: 'success', summary }).success).toBe(true);
+  const artifact = await collectCodingArtifact(input, dir, fitMessage({ status: 'success', summary }));
+  expect(artifact.result.status).toBe('success');
+  expect(artifact.result.summary.length).toBeLessThanOrEqual(2000);
+  expect(artifact.changes.map(c => c.path)).toEqual(['original.txt']);
+  expect(fitMessage(message)).toEqual(message);
 });
