@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # A real Claude Code run through scripts/claude-run.sh against a stand-in API on loopback: the worker account edits
 # the checkout, cannot reach the network, never sees the key, and the result is collected. No API credentials needed.
+# HARNESS_TEST_SCENARIO=deadline: a command hangs, and the run is stopped gracefully before its deadline with the
+# failed result CODING_DEADLINE naming that command.
 set -euo pipefail
+SCENARIO="${HARNESS_TEST_SCENARIO:-success}"
+[[ "$SCENARIO" == success || "$SCENARIO" == deadline ]]
 export GITHUB_ACTION_PATH="$PWD"
 export HARNESS_EXECUTION_ID=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 export HARNESS_WORKSPACE="$RUNNER_TEMP/claude-run-target" TARGET="$RUNNER_TEMP/claude-run-target"
 export RUN_DIRECTORY="$RUNNER_TEMP/harness-$HARNESS_EXECUTION_ID"
 export HARNESS_ACCOUNT=claude-worker CLAUDE_CODE_VERSION=2.1.318 HARNESS_MODEL=claude-opus-5-5 HARNESS_EFFORT=high HARNESS_LOOPBACK=false
 STAND_IN="$RUNNER_TEMP/stand-in"; mkdir -p "$STAND_IN"; : > "$STAND_IN/requests.jsonl"
-node scripts/fixtures/claude/stand-in-api.mjs "$STAND_IN/requests.jsonl" "$STAND_IN/port" </dev/null >/dev/null 2>&1 &
+node scripts/fixtures/claude/stand-in-api.mjs "$STAND_IN/requests.jsonl" "$STAND_IN/port" "$SCENARIO" </dev/null >/dev/null 2>&1 &
 STAND_IN_PID=$!; trap 'kill "$STAND_IN_PID" 2>/dev/null || true' EXIT
 for _ in $(seq 1 50); do [[ -s "$STAND_IN/port" ]] && break; sleep 0.2; done
 export HARNESS_PROXY_UPSTREAM="http://127.0.0.1:$(tr -d '\n' < "$STAND_IN/port")"
@@ -33,27 +37,53 @@ for directory in /home/runner /home/runner/work /home/claude-worker; do [[ -d "$
 sudo chown -R claude-worker:claude-worker "$TARGET"
 chmod o+rx "$RUN_DIRECTORY"
 sudo install -d -o claude-worker -g claude-worker "$RUN_DIRECTORY/output"
+# The hard deadline as the account step writes it; in the deadline scenario the graceful end comes after a minute.
+if [[ "$SCENARIO" == deadline ]]; then echo "$(( $(date +%s) + 180 + 60 ))" > "$RUN_DIRECTORY/deadline"
+else echo "$(( $(date +%s) + 300 ))" > "$RUN_DIRECTORY/deadline"; fi
 # HARNESS_TEST_CREDENTIAL=oauth: the same run with a subscription's OAuth token instead of an API key.
 SECRET=sk-ant-fixture-not-a-real-key-0123456789
+LOG="$RUNNER_TEMP/claude-run.log"
 if [[ "${HARNESS_TEST_CREDENTIAL:-api-key}" == oauth ]]; then
-  HARNESS_BUDGET_USD=5 HARNESS_CLAUDE_OAUTH_TOKEN="$SECRET" bash scripts/claude-run.sh
+  HARNESS_BUDGET_USD=5 HARNESS_CLAUDE_OAUTH_TOKEN="$SECRET" bash scripts/claude-run.sh | tee "$LOG"
 else
-  HARNESS_BUDGET_USD=5 HARNESS_ANTHROPIC_API_KEY="$SECRET" bash scripts/claude-run.sh
+  HARNESS_BUDGET_USD=5 HARNESS_ANTHROPIC_API_KEY="$SECRET" bash scripts/claude-run.sh | tee "$LOG"
 fi
 bash scripts/collect-coding.sh
 HARNESS_WORKER=claude bash scripts/record-usage.sh
 bash scripts/claude-cleanup.sh
+# Claude Code gets the per-call limits of its Bash tool, through its environment and its settings.
+jq -e '.env.BASH_DEFAULT_TIMEOUT_MS == "300000" and .env.BASH_MAX_TIMEOUT_MS == "600000"' "$RUN_DIRECTORY/claude-settings.json"
+if [[ "$SCENARIO" == deadline ]]; then
+  # The hanging command is named in the log, its secret masked; the run ended failed with the fixed reason.
+  grep -qF 'diagnosis: CODING_DEADLINE: last tool call Bash: API_TOKEN=*** sleep 600 # hangs until the deadline' "$LOG"
+  if grep -qF fixture-secret-value "$LOG"; then echo "Secret in the log" >&2; exit 1; fi
+  node --input-type=module -e '
+    import fs from "node:fs"; import assert from "node:assert/strict";
+    const value = JSON.parse(fs.readFileSync(process.env.RUN_DIRECTORY + "/artifact.json"));
+    assert.equal(value.result.status, "failed"); assert.equal(value.result.error, "CODING_DEADLINE");
+    assert.match(value.result.summary, /Tool call still running: Bash: API_TOKEN=\*\*\* sleep 600/);
+    assert(!JSON.stringify(value).includes("fixture-secret-value"));
+    const files = Object.fromEntries(value.changes.map(c => [c.path, Buffer.from(c.content, "base64").toString()]));
+    assert.equal(files["claude.txt"], "claude\n");
+    const usage = JSON.parse(fs.readFileSync(process.env.RUN_DIRECTORY + "/usage.json"));
+    assert.equal(usage.outcome, "coding_deadline"); assert(usage.requests >= 2);'
+  if sudo iptables -w -S HARNESS_CLAUDE 2>/dev/null; then echo "Network chain left behind" >&2; exit 1; fi
+  if pgrep -u claude-worker >/dev/null; then echo "Worker processes left behind" >&2; exit 1; fi
+  echo "Claude deadline run verified"
+  exit 0
+fi
 node --input-type=module -e '
   import fs from "node:fs"; import assert from "node:assert/strict";
   const value = JSON.parse(fs.readFileSync(process.env.RUN_DIRECTORY + "/artifact.json"));
   assert.equal(value.result.status, "success"); assert.equal(value.result.summary, "Stand-in run finished");
   const files = Object.fromEntries(value.changes.map(c => [c.path, Buffer.from(c.content, "base64").toString()]));
   assert.equal(files["claude.txt"], "claude\n"); assert.equal(files["network.txt"], "closed\n");
+  assert.equal(files["limits.txt"], "300000 600000\n");
   const usage = JSON.parse(fs.readFileSync(process.env.RUN_DIRECTORY + "/usage.json"));
-  assert.equal(usage.source, "proxy"); assert.equal(usage.requests, 3); assert.equal(usage.tokens.output, 3);
+  assert.equal(usage.source, "proxy"); assert.equal(usage.requests, 4); assert.equal(usage.tokens.output, 4);
   assert.equal(usage.outcome, "success"); assert.equal(usage.budgetUsd, 5); assert.equal(usage.budgetReached, false);
   const requests = fs.readFileSync(process.argv[1], "utf8").trim().split("\n").map(l => JSON.parse(l));
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   const oauth = process.argv[2] === "oauth", secret = "sk-ant-fixture-not-a-real-key-0123456789";
   for (const r of requests) {
     if (oauth) { assert.equal(r.key, undefined); assert.equal(r.authorization, "Bearer " + secret); assert(r.beta.split(",").includes("oauth-2025-04-20")); }
