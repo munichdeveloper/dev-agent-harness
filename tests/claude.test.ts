@@ -136,3 +136,18 @@ it('names the reason an artifact was rejected without echoing worker values', ()
   expect(rejectionReason(new SyntaxError('Unexpected token'))).toBe('invalid JSON');
   expect(rejectionReason('x')).toBe('unknown error');
 });
+
+it('shortens an over-long summary instead of rejecting the run (dev-agent-harness#28)', () => {
+  const summary = `${'word '.repeat(410)}end`; // 2053 characters, like the 2051 that cost software-factory#368 a run
+  expect(summary.length).toBeGreaterThan(2000);
+  const message = claudeMessage({ type: 'result', subtype: 'success', is_error: false, structured_output: { status: 'success', summary } });
+  expect(message.status).toBe('success');
+  expect(message.summary.length).toBeLessThanOrEqual(2000);
+  expect(message.summary.endsWith(' …')).toBe(true);
+  expect(message.summary).not.toMatch(/wor …$/);
+  expect(claudeMessage({ type: 'result', is_error: false, structured_output: { status: 'blocked', summary: 'x'.repeat(2000) } }).summary).toBe('x'.repeat(2000));
+  const unbroken = claudeMessage({ type: 'result', is_error: false, structured_output: { status: 'failed', summary: 'y'.repeat(5000) } }).summary;
+  expect(unbroken.length).toBeLessThanOrEqual(2000);
+  expect(() => claudeMessage({ type: 'result', is_error: false, structured_output: { status: 'success', summary: 'z'.repeat(20001) } })).toThrow();
+  expect(() => claudeMessage({ type: 'result', is_error: false, structured_output: { status: 'success', summary: '' } })).toThrow();
+});

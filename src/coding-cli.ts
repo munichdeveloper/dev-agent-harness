@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { browserCacheDirectory, claudeMessage, codingMessageSchema, codingPrompt, codingRequestSchema, codingWorkers, collectCodingArtifact, diffStat } from './coding.js';
+import { browserCacheDirectory, claudeMessage, codingPrompt, codingRequestSchema, codingWorkers, collectCodingArtifact, diffStat, fitMessage, workerMessageSchema } from './coding.js';
 import { codingDeadlineCode, deadlineLine, deadlineMessage, deadlineSchema, pendingToolCall, type Deadline } from './deadline.js';
 import { claudeTrace, fitInsight, insightSchema, type Insight } from './insight.js';
 import { rejectionReason } from './rejection.js';
@@ -48,7 +48,7 @@ async function main(): Promise<void> {
     const loopback = z.enum(['true', 'false']).parse(process.env.HARNESS_LOOPBACK || 'false') === 'true';
     await writeFile(resolve(directory, 'prompt.txt'), codingPrompt(request, loopback));
     // Claude Code validates against draft-07 and rejects the 2020-12 meta-schema reference; the schema itself is the same.
-    const { $schema, ...messageSchema } = z.toJSONSchema(codingMessageSchema);
+    const { $schema, ...messageSchema } = z.toJSONSchema(workerMessageSchema);
     await writeFile(resolve(directory, 'message.schema.json'), JSON.stringify(request.worker === 'claude' ? messageSchema : { $schema, ...messageSchema }));
     await appendFile(process.env.GITHUB_OUTPUT!, `directory=${directory}\nworker=${request.worker}\naccount=${codingWorkers[request.worker].account}\nmodel=${request.model}\neffort=${request.effort}\ntimeout=${request.limits.timeoutMinutes}\nbudget=${request.limits.maxCostUsd ?? ''}\nprofile=${loopback ? 'harness-loopback' : ':workspace'}\nloopback=${loopback}\n`);
   } else if (command === 'collect') {
@@ -59,9 +59,9 @@ async function main(): Promise<void> {
     const deadline = request.worker === 'claude' ? await readDeadline(directory) : null;
     let message: unknown, error: string | undefined;
     try {
-      if ((await stat(file)).size > (request.worker === 'claude' ? 2000000 : 16000)) throw new Error('Message too large');
+      if ((await stat(file)).size > (request.worker === 'claude' ? 2000000 : 100000)) throw new Error('Message too large');
       const parsed = JSON.parse(await readFile(file, 'utf8'));
-      message = request.worker === 'claude' ? claudeMessage(parsed) : parsed;
+      message = request.worker === 'claude' ? claudeMessage(parsed) : fitMessage(parsed);
     } catch (cause) {
       if (!deadline) throw cause;
       message = deadlineMessage(deadline); error = codingDeadlineCode;
