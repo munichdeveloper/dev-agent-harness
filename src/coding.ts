@@ -114,7 +114,8 @@ export function validChangePath(path: string): boolean {
   return !path.includes('\\') && !path.includes('\0') && !/^[A-Za-z]:/.test(path) &&
     path.split('/').every(p => p !== '' && p !== '.' && p !== '..' && !p.endsWith('.') && !p.endsWith(' '));
 }
-export async function collectCodingArtifact(input: unknown, directory: string, message: unknown): Promise<CodingArtifact> {
+/** `reason` replaces the generic error of a failed run with a fixed reason the harness determined (e.g. CODING_DEADLINE). */
+export async function collectCodingArtifact(input: unknown, directory: string, message: unknown, reason?: string): Promise<CodingArtifact> {
   const request = codingRequestSchema.parse(input);
   const output = codingMessageSchema.parse(message);
   const cwd = await realpath(directory);
@@ -150,5 +151,5 @@ export async function collectCodingArtifact(input: unknown, directory: string, m
   }
   return codingArtifactSchema.parse({ contractVersion: '3.0', baseSha: request.baseSha,
     result: { contractVersion: '2.0', executionId: request.executionId, taskId: request.task.id, taskVersion: request.task.version,
-      status: output.status, summary: output.summary, artifacts: [], error: output.status === 'failed' ? 'Coding run failed' : null }, changes });
+      status: output.status, summary: output.summary, artifacts: [], error: output.status === 'failed' ? reason ?? 'Coding run failed' : null }, changes });
 }

@@ -96,6 +96,8 @@ runs:
         chmod o+rx "$RUN_DIRECTORY"
         chmod o+r "$RUN_DIRECTORY/prompt.txt" "$RUN_DIRECTORY/message.schema.json" "$RUN_DIRECTORY/request.json"
         sudo install -d -o "$ACCOUNT" -g "$ACCOUNT" "$RUN_DIRECTORY/output"
+        # The moment of the hard kill below; scripts/claude-run.sh ends a Claude run gracefully some minutes before it.
+        echo "$(( $(date +%s) + TIMEOUT * 60 ))" > "$RUN_DIRECTORY/deadline"
         setsid bash "$GITHUB_ACTION_PATH/scripts/coding-deadline.sh" "$TIMEOUT" "$ACCOUNT" </dev/null >/dev/null 2>&1 &
         echo "deadline-pid=$!" >> "$GITHUB_OUTPUT"
     - name: Share prepared browsers read-only
@@ -141,6 +143,7 @@ runs:
       env:
         TARGET: ${{ inputs.workspace }}
         RUN_DIRECTORY: ${{ steps.prepare.outputs.directory }}
+        HARNESS_EXECUTION_ID: ${{ inputs.execution-id }}
         HARNESS_MODEL: ${{ steps.prepare.outputs.model }}
         HARNESS_EFFORT: ${{ steps.prepare.outputs.effort }}
         HARNESS_LOOPBACK: ${{ steps.prepare.outputs.loopback }}

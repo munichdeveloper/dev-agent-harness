@@ -12,6 +12,20 @@ HOME_DIRECTORY=/home/claude-worker
 [[ "$HARNESS_LOOPBACK" == true || "$HARNESS_LOOPBACK" == false ]]
 [[ "$TARGET" == "$(realpath -e -- "$TARGET")" && "$TARGET" =~ ^[A-Za-z0-9._/-]+$ ]]
 [[ -d "$RUN_DIRECTORY" && ! -L "$RUN_DIRECTORY" ]]
+# Two time limits below the run's hard deadline (scripts/coding-deadline.sh kills the account at limits.timeoutMinutes;
+# the account step writes that moment to $RUN_DIRECTORY/deadline, in epoch seconds):
+# - Per Bash tool call: Claude Code stops a command after BASH_DEFAULT_TIMEOUT_MS (5 min) unless the agent asks for
+#   longer, at most BASH_MAX_TIMEOUT_MS (10 min), and the agent can react. One hanging command cannot use up the run.
+# - Graceful end: DEADLINE_GRACE_SECONDS (3 min) before the hard deadline the run is stopped (SIGTERM, SIGKILL after
+#   STOP_SECONDS), the tool call still running is recorded, and collection reports a failed result with the reason
+#   CODING_DEADLINE. The remaining minutes leave room for collection before the hard kill.
+BASH_DEFAULT_TIMEOUT_MS=300000
+BASH_MAX_TIMEOUT_MS=600000
+DEADLINE_GRACE_SECONDS=180
+STOP_SECONDS=15
+[[ -f "$RUN_DIRECTORY/deadline" && ! -L "$RUN_DIRECTORY/deadline" ]]
+DEADLINE="$(tr -d '\n' < "$RUN_DIRECTORY/deadline")"
+[[ "$DEADLINE" =~ ^[1-9][0-9]{9,10}$ ]]
 # Optional spend cap in US dollars; Claude Code stops with error_max_budget_usd when the run reaches it.
 BUDGET=()
 if [[ -n "${HARNESS_BUDGET_USD:-}" ]]; then
@@ -39,8 +53,10 @@ CLAUDE="$(command -v claude)"
 # of the checkout are not loaded, CLAUDE.md is.
 node -e '
   const settings = { permissions: { deny: ["WebFetch", "WebSearch"] }, disableAllHooks: true,
-    env: { DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" } };
-  require("node:fs").writeFileSync(process.argv[1], JSON.stringify(settings), { flag: "wx", mode: 0o644 });' "$RUN_DIRECTORY/claude-settings.json"
+    env: { DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      BASH_DEFAULT_TIMEOUT_MS: process.argv[2], BASH_MAX_TIMEOUT_MS: process.argv[3] } };
+  require("node:fs").writeFileSync(process.argv[1], JSON.stringify(settings), { flag: "wx", mode: 0o644 });' \
+  "$RUN_DIRECTORY/claude-settings.json" "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS"
 
 # The credential proxy: runner account, 127.0.0.1, port chosen by the kernel.
 HARNESS_PROXY_PORT_FILE="$RUN_DIRECTORY/proxy.port" HARNESS_PROXY_USAGE_FILE="$RUN_DIRECTORY/proxy-usage.json" setsid node "$GITHUB_ACTION_PATH/dist/claude-proxy.js" \
@@ -65,10 +81,21 @@ for address in "$API_ADDRESS" 1.1.1.1; do
 done
 
 STREAM="$RUN_DIRECTORY/claude-stream.jsonl"
+# The graceful end: a watchdog in its own session, stopped as soon as Claude Code exits on its own. It first records
+# the tool call still running (deadline.json, read from the stream before anything is stopped, since a stopped command
+# gets its result), then sends SIGTERM to the account's processes and SIGKILL after STOP_SECONDS.
+REMAINING=$(( DEADLINE - DEADLINE_GRACE_SECONDS - $(date +%s) ))
+if (( REMAINING < 1 )); then REMAINING=1; fi
+echo "Graceful end in ${REMAINING}s (hard deadline $(date -u -d "@$DEADLINE" +%H:%M:%SZ)); Bash calls ${BASH_DEFAULT_TIMEOUT_MS}ms, at most ${BASH_MAX_TIMEOUT_MS}ms"
+setsid bash -c 'sleep "$1"; node "$2" deadline || echo "The deadline record could not be written"
+  sudo -n pkill -TERM -u "$3" || true; sleep "$4"; sudo -n pkill -KILL -u "$3" || true' \
+  _ "$REMAINING" "$GITHUB_ACTION_PATH/dist/coding-cli.js" "$ACCOUNT" "$STOP_SECONDS" </dev/null >"$RUN_DIRECTORY/deadline.log" 2>&1 &
+WATCHDOG=$!
 set +e
 (cd "$TARGET" && worker \
   ANTHROPIC_BASE_URL="http://127.0.0.1:$PORT" "${CREDENTIAL[@]}" \
   DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+  BASH_DEFAULT_TIMEOUT_MS="$BASH_DEFAULT_TIMEOUT_MS" BASH_MAX_TIMEOUT_MS="$BASH_MAX_TIMEOUT_MS" \
   NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_offline=true \
   "$CLAUDE" --print --model "$HARNESS_MODEL" --effort "$HARNESS_EFFORT" "${BUDGET[@]}" \
     --permission-mode bypassPermissions --setting-sources user --settings "$RUN_DIRECTORY/claude-settings.json" \
@@ -77,6 +104,7 @@ set +e
     < "$RUN_DIRECTORY/prompt.txt" > "$STREAM")
 STATUS=$?
 set -e
+kill -- "-$WATCHDOG" 2>/dev/null || true
 sudo pkill -KILL -u "$ACCOUNT" || true
 echo "Claude Code exited with $STATUS"
 # A trace without tool inputs or outputs: which tools ran, in order.
@@ -85,6 +113,12 @@ jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "too
 jq -c 'select(.type == "result")' "$STREAM" 2>/dev/null | tail -n 1 > "$RUN_DIRECTORY/claude.json" || true
 jq -r '"result: \(.subtype) turns=\(.num_turns) cost_usd=\(.total_cost_usd)"' "$RUN_DIRECTORY/claude.json" 2>/dev/null || true
 chmod 644 "$RUN_DIRECTORY/claude.json"
+# Stopped at the deadline: collection reports a failed result with the reason CODING_DEADLINE and the tool call that was
+# still running, instead of rejecting the run for a missing result line. A run that still finished in time keeps its result.
+if [[ -e "$RUN_DIRECTORY/deadline.json" ]]; then
+  if jq -e '.is_error == false and has("structured_output")' "$RUN_DIRECTORY/claude.json" >/dev/null 2>&1; then rm -f "$RUN_DIRECTORY/deadline.json"
+  else head -c 2000 "$RUN_DIRECTORY/deadline.log" || true; fi
+fi
 # Why a run did not end cleanly: the result's error state, whether the structured message is there, Claude Code's
 # error text (an API error such as a credit or rate limit) and the proxy's upstream errors. One bounded line each,
 # printable characters only; tool inputs and outputs stay out of the log.
