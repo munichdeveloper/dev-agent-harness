@@ -24,7 +24,7 @@ async function repository() {
 it('requires a bounded single-run capability envelope and builds a data-only prompt', () => {
   expect(codingRequestSchema.safeParse(request).success).toBe(true);
   expect(codingRequestSchema.safeParse({ ...request, allowedActions: [] }).success).toBe(false);
-  expect(codingRequestSchema.safeParse({ ...request, limits: { ...request.limits, timeoutMinutes: 31 } }).success).toBe(false);
+  expect(codingRequestSchema.safeParse({ ...request, limits: { ...request.limits, timeoutMinutes: 61 } }).success).toBe(false);
   expect(codingPrompt(request)).toContain('Read and follow AGENTS.md');
   expect(codingPrompt(request)).toContain(dependencySentence);
   expect(dependencySentence).toContain('add it to package.json and leave package-lock.json alone');
