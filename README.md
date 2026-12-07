@@ -70,6 +70,18 @@ directory of Playwright browsers the caller installed under `RUNNER_TEMP` or `HO
 the request. `scripts/test-coding-loopback.sh` exercises both on a runner without API credentials,
 including a Playwright test against a local server inside a real `codex exec`.
 
+### Codex on a ChatGPT subscription
+
+Instead of `openai-api-key` the caller may pass `chatgpt-access-token` and `chatgpt-account-id`: the short-lived access
+token of a ChatGPT login and its account id (the Software Factory broker hands them out per run; the refresh token never
+leaves the broker). Passing both credentials fails the run. The Codex Action then gets a placeholder key, and its
+Responses API proxy forwards to `src/chatgpt-proxy.ts` (runner account, 127.0.0.1). That proxy swaps the placeholder for
+the token, adds the account id, sends `store: false`, and forwards to the Codex backend of ChatGPT
+(`chatgpt.com/backend-api/codex/responses`). It accepts only `POST /v1/responses` and refuses every tool type the server
+would execute (only `function`, `custom` and `local_shell` pass). The worker account never sees the token; the run
+counts against the subscription's usage limits. Upstream errors (usage limit, expired token) appear as
+`diagnosis chatgpt proxy:` lines at the end of the job.
+
 ### Claude Code worker
 
 A request with `worker: "claude"` runs the pinned Claude Code CLI (`@anthropic-ai/claude-code`, version in

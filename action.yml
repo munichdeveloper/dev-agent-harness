@@ -22,6 +22,14 @@ inputs:
     description: OAuth token of a Claude subscription (claude setup-token), supplied only to the harness credential proxy instead of anthropic-api-key
     required: false
     default: ''
+  chatgpt-access-token:
+    description: Short-lived access token of a ChatGPT login (from the Software Factory broker), supplied only to the harness ChatGPT proxy instead of openai-api-key; the codex worker then runs on the ChatGPT subscription
+    required: false
+    default: ''
+  chatgpt-account-id:
+    description: ChatGPT account id belonging to chatgpt-access-token
+    required: false
+    default: ''
   trusted-bot-users:
     description: Explicit trusted GitHub App bot logins from the reviewed caller workflow; never derive from request or actor
     required: false
@@ -64,10 +72,12 @@ runs:
       env:
         WORKER: ${{ steps.prepare.outputs.worker }}
         HAS_OPENAI: ${{ inputs.openai-api-key != '' }}
+        HAS_CHATGPT: ${{ inputs.chatgpt-access-token != '' }}
         HAS_ANTHROPIC: ${{ inputs.anthropic-api-key != '' }}
         HAS_CLAUDE_OAUTH: ${{ inputs.claude-oauth-token != '' }}
       run: |
-        if [[ "$WORKER" == codex && "$HAS_OPENAI" != true ]]; then echo "The codex worker needs openai-api-key" >&2; exit 1; fi
+        if [[ "$WORKER" == codex && "$HAS_OPENAI" != true && "$HAS_CHATGPT" != true ]]; then echo "The codex worker needs openai-api-key or chatgpt-access-token" >&2; exit 1; fi
+        if [[ "$WORKER" == codex && "$HAS_OPENAI" == true && "$HAS_CHATGPT" == true ]]; then echo "Pass either openai-api-key or chatgpt-access-token, not both" >&2; exit 1; fi
         if [[ "$WORKER" == claude && "$HAS_ANTHROPIC" != true && "$HAS_CLAUDE_OAUTH" != true ]]; then echo "The claude worker needs anthropic-api-key or claude-oauth-token" >&2; exit 1; fi
         if [[ "$WORKER" == claude && "$HAS_ANTHROPIC" == true && "$HAS_CLAUDE_OAUTH" == true ]]; then echo "Pass either anthropic-api-key or claude-oauth-token, not both" >&2; exit 1; fi
     - name: Remember the npm manifest before the agent
@@ -121,10 +131,21 @@ runs:
         TARGET: ${{ inputs.workspace }}
         CODEX_VERSION: '0.167.0' # keep equal to codex-version below
       run: bash "$GITHUB_ACTION_PATH/scripts/coding-loopback.sh"
+    # ChatGPT subscription: the Codex Action's proxy gets a placeholder key and forwards to this proxy, which holds the token.
+    - name: Start the ChatGPT credential proxy
+      id: chatgpt
+      if: steps.prepare.outputs.worker == 'codex' && inputs.chatgpt-access-token != ''
+      shell: bash
+      env:
+        RUN_DIRECTORY: ${{ steps.prepare.outputs.directory }}
+        HARNESS_CHATGPT_ACCESS_TOKEN: ${{ inputs.chatgpt-access-token }}
+        HARNESS_CHATGPT_ACCOUNT_ID: ${{ inputs.chatgpt-account-id }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/chatgpt-proxy.sh"
     - uses: openai/codex-action@1d82a3dba7c7988ec71ecae1ed5b8e8db96495c5 # v1
       if: steps.prepare.outputs.worker == 'codex'
       with:
-        openai-api-key: ${{ inputs.openai-api-key }}
+        openai-api-key: ${{ inputs.chatgpt-access-token != '' && 'harness-proxy-placeholder' || inputs.openai-api-key }}
+        responses-api-endpoint: ${{ steps.chatgpt.outputs.endpoint }}
         codex-version: '0.167.0'
         model: ${{ steps.prepare.outputs.model }}
         effort: ${{ steps.prepare.outputs.effort }}
@@ -187,3 +208,7 @@ runs:
         if [[ "$DEADLINE_PID" =~ ^[0-9]+$ ]]; then kill -- "-$DEADLINE_PID" || true; fi
         if [[ "$ACCOUNT" == codex-worker || "$ACCOUNT" == claude-worker ]]; then sudo pkill -KILL -u "$ACCOUNT" || true; fi
         if [[ "$ACCOUNT" == claude-worker ]]; then bash "$GITHUB_ACTION_PATH/scripts/claude-cleanup.sh"; fi
+        if [[ -s "$RUN_DIRECTORY/chatgpt-proxy.pid" ]]; then
+          kill "$(cat "$RUN_DIRECTORY/chatgpt-proxy.pid")" 2>/dev/null || true
+          grep -E '^(Upstream|Refused)' "$RUN_DIRECTORY/chatgpt-proxy.log" 2>/dev/null | tail -n 10 | cut -c1-500 | sed 's/^/diagnosis chatgpt proxy: /' || true
+        fi
