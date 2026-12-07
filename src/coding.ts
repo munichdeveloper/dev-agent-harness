@@ -14,7 +14,7 @@ export const codingRequestSchema = z.strictObject({
   allowedActions: z.tuple([z.literal('edit_workspace'), z.literal('run_commands')]),
   baseSha: z.string().regex(/^[a-f0-9]{40}$/),
   model: z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
-  limits: z.strictObject({ timeoutMinutes: z.number().int().min(1).max(30),
+  limits: z.strictObject({ timeoutMinutes: z.number().int().min(1).max(60),
     maxFiles: z.number().int().min(1).max(100), maxPatchBytes: z.number().int().min(1024).max(5000000),
     // Spend cap of the agent for this run in US dollars (Claude Code --max-budget-usd); Codex has no such limit.
     maxCostUsd: z.number().positive().max(1000).optional() })

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1" =~ ^([1-9]|[12][0-9]|30)$ ]]
+[[ "$1" =~ ^([1-9]|[1-5][0-9]|60)$ ]]
 ACCOUNT="${2:-codex-worker}"
 [[ "$ACCOUNT" == codex-worker || "$ACCOUNT" == claude-worker ]]
 sleep "${1}m"
