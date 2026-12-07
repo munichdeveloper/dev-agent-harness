@@ -52,7 +52,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         node-version: '22'
     - shell: bash
@@ -141,7 +141,7 @@ runs:
         HARNESS_CHATGPT_ACCESS_TOKEN: ${{ inputs.chatgpt-access-token }}
         HARNESS_CHATGPT_ACCOUNT_ID: ${{ inputs.chatgpt-account-id }}
       run: bash "$GITHUB_ACTION_PATH/scripts/chatgpt-proxy.sh"
-    - uses: openai/codex-action@1d82a3dba7c7988ec71ecae1ed5b8e8db96495c5 # v1
+    - uses: openai/codex-action@4aac6da4b686168e147798ca841cf64ff0f027b8 # v1
       if: steps.prepare.outputs.worker == 'codex'
       with:
         openai-api-key: ${{ inputs.chatgpt-access-token != '' && 'harness-proxy-placeholder' || inputs.openai-api-key }}
