@@ -125,3 +125,16 @@ export function claudeOutcome(value: unknown): { costUsd: number | null; turns: 
     durationMs: number(v.duration_ms) === null ? null : Math.floor(v.duration_ms as number),
     outcome: typeof v.subtype === 'string' && /^[a-z_]{1,60}$/.test(v.subtype) ? v.subtype : null };
 }
+
+/**
+ * The outcome of a Codex run, in Claude Code's terms: `success` when Codex finished with its final message
+ * (output/message.json with a status and a summary, whatever the status says), otherwise none. Without it every Codex
+ * run was recorded without an outcome and counted as failed or crashed downstream (software-factory analytics).
+ */
+export function codexOutcome(message: string | null): string | null {
+  if (message === null) return null;
+  try {
+    const value = JSON.parse(message) as { status?: unknown; summary?: unknown } | null;
+    return value && typeof value.status === 'string' && typeof value.summary === 'string' && value.summary.length > 0 ? 'success' : null;
+  } catch { return null; }
+}

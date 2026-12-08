@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { startProxy } from '../src/claude-proxy.js';
-import { addResponse, claudeOutcome, codexSessionTokens, emptyProxyUsage, ResponseReader, responseTokens, usageRecordSchema } from '../src/usage.js';
+import { addResponse, claudeOutcome, codexOutcome, codexSessionTokens, emptyProxyUsage, ResponseReader, responseTokens, usageRecordSchema } from '../src/usage.js';
 
 const sse = (...events: object[]) => events.map(e => `event: x\ndata: ${JSON.stringify(e)}\n\n`).join('');
 
@@ -87,4 +87,13 @@ it('prepares the budget and records usage for a failed run without a result line
   await writeFile(join(directory, 'claude.json'), JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', total_cost_usd: 7.6, num_turns: 30, duration_ms: 1000 }));
   execFileSync('node', ['dist/coding-cli.js', 'usage'], { env });
   expect(JSON.parse(await readFile(join(directory, 'usage.json'), 'utf8'))).toMatchObject({ costUsd: 7.6, turns: 30, outcome: 'error_max_budget_usd', budgetReached: true });
+});
+
+it('gives a Codex run with a final message the outcome success', () => {
+  expect(codexOutcome(JSON.stringify({ status: 'success', summary: 'Done.' }))).toBe('success');
+  expect(codexOutcome(JSON.stringify({ status: 'blocked', summary: 'Split: a, b' }))).toBe('success');
+  expect(codexOutcome(null)).toBeNull();
+  expect(codexOutcome('not json')).toBeNull();
+  expect(codexOutcome(JSON.stringify({ status: 'success' }))).toBeNull();
+  expect(codexOutcome('null')).toBeNull();
 });
