@@ -5,7 +5,7 @@ import { browserCacheDirectory, claudeMessage, codingPrompt, codingRequestSchema
 import { codingDeadlineCode, deadlineLine, deadlineMessage, deadlineSchema, pendingToolCall, type Deadline } from './deadline.js';
 import { claudeTrace, fitInsight, insightSchema, type Insight } from './insight.js';
 import { rejectionReason } from './rejection.js';
-import { claudeOutcome, codexSessionTokens, proxyUsageSchema, usageRecordSchema } from './usage.js';
+import { claudeOutcome, codexOutcome, codexSessionTokens, proxyUsageSchema, usageRecordSchema } from './usage.js';
 
 async function optional(path: string, limit: number): Promise<string | null> {
   try { return (await stat(path)).size > limit ? null : await readFile(path, 'utf8'); } catch { return null; }
@@ -88,6 +88,7 @@ async function main(): Promise<void> {
       const session = await optional(resolve(directory, 'codex-session.jsonl'), 64000000);
       const tokens = session === null ? null : codexSessionTokens(session.split('\n'));
       if (tokens) measured = { source: 'codex-session', ...tokens };
+      outcome = { ...outcome, outcome: codexOutcome(await optional(resolve(directory, 'output/message.json'), 100000)) };
     }
     const insight = await runInsight(directory, request.worker);
     const record = usageRecordSchema.parse({ contractVersion: '1.0', executionId: request.executionId, worker: request.worker,
