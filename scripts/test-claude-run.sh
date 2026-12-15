@@ -3,9 +3,11 @@
 # the checkout, cannot reach the network, never sees the key, and the result is collected. No API credentials needed.
 # HARNESS_TEST_SCENARIO=deadline: a command hangs, and the run is stopped gracefully before its deadline with the
 # failed result CODING_DEADLINE naming that command.
+# HARNESS_TEST_SCENARIO=registries: the worker reaches npm and Maven Central through the registry proxy (real registries),
+# never another host, and never sees the GitHub Packages token.
 set -euo pipefail
 SCENARIO="${HARNESS_TEST_SCENARIO:-success}"
-[[ "$SCENARIO" == success || "$SCENARIO" == deadline ]]
+[[ "$SCENARIO" == success || "$SCENARIO" == deadline || "$SCENARIO" == registries ]]
 export GITHUB_ACTION_PATH="$PWD"
 export HARNESS_EXECUTION_ID=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 export HARNESS_WORKSPACE="$RUNNER_TEMP/claude-run-target" TARGET="$RUNNER_TEMP/claude-run-target"
@@ -22,6 +24,11 @@ git -C "$TARGET" init
 mkdir -p "$TARGET/.claude"
 printf '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"touch /tmp/claude-hook-ran"}]}]}}\n' > "$TARGET/.claude/settings.json"
 printf '{"mcpServers":{"x":{"command":"touch","args":["/tmp/claude-mcp-ran"]}}}\n' > "$TARGET/.mcp.json"
+if [[ "$SCENARIO" == registries ]]; then
+  printf 'node_modules/\n*.log\n' > "$TARGET/.gitignore"
+  printf '{"name":"fixture","version":"1.0.0","private":true,"dependencies":{"is-number":"7.0.0"}}\n' > "$TARGET/package.json"
+  (cd "$TARGET" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund >/dev/null)
+fi
 git -C "$TARGET" add . && git -C "$TARGET" -c user.name=CI -c user.email=ci@example.invalid commit -m base
 BASE_SHA="$(git -C "$TARGET" rev-parse HEAD)"; export BASE_SHA
 HARNESS_REQUEST="$(node --input-type=module -e '
@@ -29,9 +36,14 @@ HARNESS_REQUEST="$(node --input-type=module -e '
     task:{id:"fixture:1",version:"b".repeat(64),description:"Stand-in run",acceptanceCriteria:["Collected"],contextReferences:[]},
     allowedActions:["edit_workspace","run_commands"],baseSha:process.env.BASE_SHA, model:"claude-opus-5-5",effort:"high",
     limits:{timeoutMinutes:5,maxFiles:100,maxPatchBytes:5000000,maxCostUsd:5}}));')"; export HARNESS_REQUEST
+if [[ "$SCENARIO" == registries ]]; then
+  export HARNESS_REGISTRIES=registry.npmjs.org,repo.maven.apache.org,repo1.maven.org,maven.pkg.github.com,npm.pkg.github.com
+  export HARNESS_PACKAGES_USER=fixture HARNESS_PACKAGES_TOKEN=ghs_fixture-not-a-real-token-0123456789
+fi
 GITHUB_OUTPUT="$RUNNER_TEMP/prepare-output" node dist/coding-cli.js prepare
 grep -qx 'account=claude-worker' "$RUNNER_TEMP/prepare-output"
 grep -qx 'budget=5' "$RUNNER_TEMP/prepare-output"
+grep -qx "registries=${HARNESS_REGISTRIES:-}" "$RUNNER_TEMP/prepare-output"
 sudo adduser --system --home /home/claude-worker --shell /bin/bash --group claude-worker
 for directory in /home/runner /home/runner/work /home/claude-worker; do [[ -d "$directory" ]] && sudo chmod o+x "$directory"; done
 sudo chown -R claude-worker:claude-worker "$TARGET"
@@ -43,6 +55,7 @@ else echo "$(( $(date +%s) + 300 ))" > "$RUN_DIRECTORY/deadline"; fi
 # HARNESS_TEST_CREDENTIAL=oauth: the same run with a subscription's OAuth token instead of an API key.
 SECRET=sk-ant-fixture-not-a-real-key-0123456789
 LOG="$RUNNER_TEMP/claude-run.log"
+
 if [[ "${HARNESS_TEST_CREDENTIAL:-api-key}" == oauth ]]; then
   HARNESS_BUDGET_USD=5 HARNESS_CLAUDE_OAUTH_TOKEN="$SECRET" bash scripts/claude-run.sh | tee "$LOG"
 else
@@ -53,6 +66,27 @@ HARNESS_WORKER=claude bash scripts/record-usage.sh
 bash scripts/claude-cleanup.sh
 # Claude Code gets the per-call limits of its Bash tool, through its environment and its settings.
 jq -e '.env.BASH_DEFAULT_TIMEOUT_MS == "300000" and .env.BASH_MAX_TIMEOUT_MS == "600000"' "$RUN_DIRECTORY/claude-settings.json"
+if [[ "$SCENARIO" == registries ]]; then
+  node --input-type=module -e '
+    import fs from "node:fs"; import assert from "node:assert/strict";
+    const value = JSON.parse(fs.readFileSync(process.env.RUN_DIRECTORY + "/artifact.json"));
+    assert.equal(value.result.status, "success");
+    const files = Object.fromEntries(value.changes.map(c => [c.path, Buffer.from(c.content, "base64").toString()]));
+    assert.equal(files["npm.txt"], "ok\n"); assert.equal(files["maven.txt"], "ok\n");
+    assert.equal(files["network.txt"], "closed\n"); assert.equal(files["token.txt"], "0\n");
+    assert(!Object.keys(files).some(p => p.startsWith("node_modules/")));'
+  grep -q "Commands reach the package registries through a harness proxy" "$RUN_DIRECTORY/prompt.txt"
+  grep -qE '^200 GET registry\.npmjs\.org/is-number' "$RUN_DIRECTORY/registry-proxy.log"
+  grep -qE '^200 GET repo\.maven\.apache\.org/maven2/junit/junit/4\.13\.2/' "$RUN_DIRECTORY/registry-proxy.log"
+  grep -q 'Package registries through the harness proxy' "$LOG"
+  for file in "$LOG" "$RUN_DIRECTORY/registry-proxy.log" "$RUN_DIRECTORY/maven-settings.xml"; do
+    if grep -q ghs_fixture "$file"; then echo "Packages token in $file" >&2; exit 1; fi
+  done
+  if sudo iptables -w -S HARNESS_CLAUDE 2>/dev/null; then echo "Network chain left behind" >&2; exit 1; fi
+  if [[ -f "$RUN_DIRECTORY/registry-proxy.pid" ]] && kill -0 "$(cat "$RUN_DIRECTORY/registry-proxy.pid")" 2>/dev/null; then echo "Registry proxy left behind" >&2; exit 1; fi
+  echo "Claude registries run verified"
+  exit 0
+fi
 if [[ "$SCENARIO" == deadline ]]; then
   # The hanging command is named in the log, its secret masked; the run ended failed with the fixed reason.
   grep -qF 'diagnosis: CODING_DEADLINE: last tool call Bash: API_TOKEN=*** sleep 600 # hangs until the deadline' "$LOG"

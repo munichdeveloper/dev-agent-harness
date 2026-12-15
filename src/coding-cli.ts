@@ -2,6 +2,7 @@ import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { browserCacheDirectory, claudeMessage, codingPrompt, codingRequestSchema, codingWorkers, collectCodingArtifact, diffStat, fitMessage, workerMessageSchema } from './coding.js';
+import { parseRegistries } from './registry-proxy.js';
 import { codingDeadlineCode, deadlineLine, deadlineMessage, deadlineSchema, pendingToolCall, type Deadline } from './deadline.js';
 import { claudeTrace, fitInsight, insightSchema, type Insight } from './insight.js';
 import { rejectionReason } from './rejection.js';
@@ -46,11 +47,17 @@ async function main(): Promise<void> {
     await mkdir(directory, { recursive: true });
     await writeFile(resolve(directory, 'request.json'), JSON.stringify(request));
     const loopback = z.enum(['true', 'false']).parse(process.env.HARNESS_LOOPBACK || 'false') === 'true';
-    await writeFile(resolve(directory, 'prompt.txt'), codingPrompt(request, loopback));
+    // Package registries (the Software Factory's registries entry, passed on by its workflow): the Claude worker reaches them
+    // through the harness registry proxy; the Codex worker stays offline for now and is told so.
+    const { hosts, ignored } = parseRegistries(process.env.HARNESS_REGISTRIES ?? '');
+    if (ignored.length) console.log(`Ignored registries outside the allowlist: ${ignored.join(', ')}`);
+    const registries = request.worker === 'claude' ? hosts : [];
+    if (hosts.length && !registries.length) console.log('Package registries requested, but the Codex worker stays offline');
+    await writeFile(resolve(directory, 'prompt.txt'), codingPrompt(request, loopback, registries.length > 0));
     // Claude Code validates against draft-07 and rejects the 2020-12 meta-schema reference; the schema itself is the same.
     const { $schema, ...messageSchema } = z.toJSONSchema(workerMessageSchema);
     await writeFile(resolve(directory, 'message.schema.json'), JSON.stringify(request.worker === 'claude' ? messageSchema : { $schema, ...messageSchema }));
-    await appendFile(process.env.GITHUB_OUTPUT!, `directory=${directory}\nworker=${request.worker}\naccount=${codingWorkers[request.worker].account}\nmodel=${request.model}\neffort=${request.effort}\ntimeout=${request.limits.timeoutMinutes}\nbudget=${request.limits.maxCostUsd ?? ''}\nprofile=${loopback ? 'harness-loopback' : ':workspace'}\nloopback=${loopback}\n`);
+    await appendFile(process.env.GITHUB_OUTPUT!, `directory=${directory}\nworker=${request.worker}\naccount=${codingWorkers[request.worker].account}\nmodel=${request.model}\neffort=${request.effort}\ntimeout=${request.limits.timeoutMinutes}\nbudget=${request.limits.maxCostUsd ?? ''}\nprofile=${loopback ? 'harness-loopback' : ':workspace'}\nloopback=${loopback}\nregistries=${registries.join(',')}\n`);
   } else if (command === 'collect') {
     const request = codingRequestSchema.parse(JSON.parse(await readFile(resolve(directory, 'request.json'), 'utf8')));
     // Codex writes the message itself; for Claude the runner captured the print-mode result outside the worker's reach.
