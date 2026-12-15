@@ -103,6 +103,15 @@ not a charge.
   host and an outside address are unreachable for the account before the model starts. Unlike Codex there is no
   separate network namespace: with `loopback` the commands share the host loopback, so do not run other services on
   the loopback of a self-hosted runner. Commands can reach the proxy and so use the run's model budget, never the key.
+- **Package registries** (`registries`, from the Software Factory's `sf-context sandbox registries` entry): the chain
+  also allows the port of `src/registry-proxy.ts`, a second proxy of the runner account on 127.0.0.1. It forwards only
+  `GET`/`HEAD` to the hosts of its fixed allowlist (registry.npmjs.org, Maven Central, GitHub Packages), named in the
+  first path segment, over HTTPS; it resolves DNS itself, so the account still has none. For GitHub Packages the proxy
+  adds the `packages-token` (the job token with packages read) itself; the worker's files and environment never hold
+  it. Redirects are followed only to allowed hosts and `*.githubusercontent.com`, without the token. The worker gets
+  `npm_config_registry` (with `replace-registry-host=always`, so lockfile URLs go through the proxy too), `MVNW_REPOURL`
+  and a `~/.m2/settings.xml` with mirrors for `central` and the GitHub Packages repositories of the checkout's poms.
+  The proxy logs status, host and path of each request. The Codex worker stays offline with `registries` for now.
 - **Checkout configuration**: `--setting-sources user`, `--settings` from the run directory with all hooks disabled,
   and `--strict-mcp-config` keep the checkout's `.claude/settings*.json` hooks and `.mcp.json` servers from loading;
   `CLAUDE.md` is still read. `WebFetch` and `WebSearch` are disallowed.

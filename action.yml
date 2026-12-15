@@ -38,6 +38,18 @@ inputs:
     description: Set 'true' to let commands bind and connect on a private loopback interface; all other network stays closed
     required: false
     default: 'false'
+  registries:
+    description: Comma-separated package registry hosts from the Software Factory's registries entry; the claude worker then reaches those on the harness allowlist through the harness registry proxy (the codex worker stays offline); empty keeps the network closed
+    required: false
+    default: ''
+  packages-token:
+    description: Read token for GitHub Packages (the job token with packages read), held only by the harness registry proxy; used only with registries
+    required: false
+    default: ''
+  packages-user:
+    description: User name sent with packages-token to GitHub Packages (the workflow actor)
+    required: false
+    default: ''
   browser-cache:
     description: Existing directory of Playwright browsers under RUNNER_TEMP or HOME from the reviewed caller workflow; shared read-only with the coding account
     required: false
@@ -66,6 +78,7 @@ runs:
         HARNESS_REQUEST: ${{ inputs.request }}
         HARNESS_EXECUTION_ID: ${{ inputs.execution-id }}
         HARNESS_LOOPBACK: ${{ inputs.loopback }}
+        HARNESS_REGISTRIES: ${{ inputs.registries }}
       run: node "$GITHUB_ACTION_PATH/dist/coding-cli.js" prepare
     - name: Require the credential of the requested worker
       shell: bash
@@ -168,6 +181,9 @@ runs:
         HARNESS_MODEL: ${{ steps.prepare.outputs.model }}
         HARNESS_EFFORT: ${{ steps.prepare.outputs.effort }}
         HARNESS_LOOPBACK: ${{ steps.prepare.outputs.loopback }}
+        HARNESS_REGISTRIES: ${{ steps.prepare.outputs.registries }}
+        HARNESS_PACKAGES_TOKEN: ${{ steps.prepare.outputs.registries != '' && inputs.packages-token || '' }}
+        HARNESS_PACKAGES_USER: ${{ inputs.packages-user }}
         HARNESS_BUDGET_USD: ${{ steps.prepare.outputs.budget }}
         HARNESS_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         HARNESS_CLAUDE_OAUTH_TOKEN: ${{ inputs.claude-oauth-token }}

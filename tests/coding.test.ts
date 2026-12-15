@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { browserCacheDirectory, codingPrompt, dependencySentence, loopbackSentence, codingRequestSchema, collectCodingArtifact, fitMessage, validChangePath, workerMessageSchema } from '../src/coding.js';
+import { browserCacheDirectory, codingPrompt, dependencySentence, loopbackSentence, registriesSentence, codingRequestSchema, collectCodingArtifact, fitMessage, validChangePath, workerMessageSchema } from '../src/coding.js';
 
 const request = { contractVersion: '3.0', executionId: 'a'.repeat(32), worker: 'codex',
   task: { id: 'opaque:task-1', version: 'b'.repeat(64), description: 'Fix the bug', acceptanceCriteria: ['Tests pass'], contextReferences: [] },
@@ -49,6 +49,25 @@ it('explains caller context entries without changing the contract and mentions l
     "Playwright's bundled Chromium in headless mode", 'channel "chrome"']) expect(loopbackSentence).toContain(part);
   expect(codingPrompt(input, true)).toContain(loopbackSentence);
   expect(codingPrompt(input, true).replace(loopbackSentence, '')).toBe(prompt);
+});
+it('tells the worker about the registry proxy only with registries, and drops the offline sentences then', async () => {
+  const offline = codingPrompt(request), online = codingPrompt(request, false, true), both = codingPrompt(request, true, true);
+  expect(offline).not.toContain(registriesSentence);
+  expect(online).toContain(registriesSentence);
+  for (const prompt of [online, both]) expect(prompt).not.toContain('Package registries are unreachable');
+  expect(both).toContain('local servers and browser tests against 127.0.0.1 can be run');
+  for (const part of ['harness proxy and nothing else on the network', '`npm ci` and `mvn -B`', 'do not change their registry, mirror or proxy settings',
+    'leave package-lock.json alone']) expect(registriesSentence).toContain(part);
+  expect(online.replace(registriesSentence, dependencySentence)).toBe(offline);
+  const action = parse(await readFile('action.yml', 'utf8'));
+  expect(action.inputs.registries.default).toBe('');
+  expect(action.inputs['packages-token'].default).toBe('');
+  const steps = action.runs.steps as { name?: string; env?: Record<string, string> }[];
+  const claude = steps.find(step => step.name === 'Run Claude Code behind the credential proxy');
+  expect(claude?.env?.HARNESS_REGISTRIES).toBe('${{ steps.prepare.outputs.registries }}');
+  expect(claude?.env?.HARNESS_PACKAGES_TOKEN).toBe("${{ steps.prepare.outputs.registries != '' && inputs.packages-token || '' }}");
+  // No other step sees the token.
+  expect(steps.filter(step => JSON.stringify(step).includes('packages-token'))).toHaveLength(1);
 });
 it('keeps loopback off by default and selects the permission profile from the prepared output', async () => {
   const action = parse(await readFile('action.yml', 'utf8'));

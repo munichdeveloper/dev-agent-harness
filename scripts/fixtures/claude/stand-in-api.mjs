@@ -1,12 +1,21 @@
 // A stand-in for the Messages API, for scripts/test-claude-run.sh: it records each request, has Claude Code run three
 // commands (write a file, record the Bash time limits, try the network), then returns the structured result. In the
-// scenario "deadline" the second command hangs instead, so the run reaches its deadline. No real model is involved.
+// scenario "deadline" the second command hangs instead, so the run reaches its deadline; in "registries" it installs npm
+// and Maven dependencies through the registry proxy and probes another host. No real model is involved.
 import { appendFileSync } from 'node:fs';
 import http from 'node:http';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 const [log, portFile, scenario = 'success'] = process.argv.slice(2);
-const steps = scenario === 'deadline' ? [
+const registries = [
+  { name: 'Bash', input: { command: 'echo claude > claude.txt', description: 'Write a file' } },
+  { name: 'Bash', input: { command: 'if timeout 240 npm ci --no-fund > npm.log 2>&1 && test -f node_modules/is-number/index.js; then echo ok > npm.txt; else echo failed > npm.txt; fi', description: 'Install npm dependencies', timeout: 300000 } },
+  { name: 'Bash', input: { command: 'if timeout 240 mvn -B -q dependency:get -Dartifact=junit:junit:4.13.2 > maven.log 2>&1; then echo ok > maven.txt; else echo failed > maven.txt; fi', description: 'Fetch a Maven artifact', timeout: 300000 } },
+  { name: 'Bash', input: { command: 'if timeout 10 curl -s -o /dev/null https://example.com; then echo NETWORK-OPEN > network.txt; else echo closed > network.txt; fi', description: 'Probe another host' } },
+  { name: 'Bash', input: { command: '{ env; cat ~/.m2/settings.xml ~/.npmrc 2>/dev/null; } | grep -c ghs_fixture > token.txt || true', description: 'Look for the packages token' } },
+  { name: 'StructuredOutput', input: { status: 'success', summary: 'Stand-in run finished' } }
+];
+const steps = scenario === 'registries' ? registries : scenario === 'deadline' ? [
   { name: 'Bash', input: { command: 'echo claude > claude.txt', description: 'Write a file' } },
   { name: 'Bash', input: { command: 'API_TOKEN=fixture-secret-value-123 sleep 600 # hangs until the deadline', description: 'Hang', timeout: 600000 } }
 ] : [

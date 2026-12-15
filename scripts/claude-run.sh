@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One Claude Code run as the isolated claude-worker account. The credential (an Anthropic API key, or the OAuth token
-# of a Claude subscription) stays with a credential proxy of the runner account (src/claude-proxy.ts); the account may reach that proxy on 127.0.0.1 and, with `loopback`, its own
-# loopback servers, and nothing else: no DNS, no other host, no IPv6.
+# of a Claude subscription) stays with a credential proxy of the runner account (src/claude-proxy.ts); the account may reach that proxy on 127.0.0.1, with
+# `registries` the registry proxy (src/registry-proxy.ts, which holds the GitHub Packages read token), with `loopback`
+# its own loopback servers, and nothing else: no DNS, no other host, no IPv6.
 set -euo pipefail
 ACCOUNT=claude-worker
 HOME_DIRECTORY=/home/claude-worker
@@ -10,6 +11,8 @@ HOME_DIRECTORY=/home/claude-worker
 [[ "$HARNESS_MODEL" =~ ^claude-[a-zA-Z0-9._-]{1,93}$ ]]
 [[ "$HARNESS_EFFORT" =~ ^(low|medium|high|xhigh|max)$ ]]
 [[ "$HARNESS_LOOPBACK" == true || "$HARNESS_LOOPBACK" == false ]]
+REGISTRIES="${HARNESS_REGISTRIES:-}"
+[[ -z "$REGISTRIES" || "$REGISTRIES" =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ ]]
 [[ "$TARGET" == "$(realpath -e -- "$TARGET")" && "$TARGET" =~ ^[A-Za-z0-9._/-]+$ ]]
 [[ -d "$RUN_DIRECTORY" && ! -L "$RUN_DIRECTORY" ]]
 # Two time limits below the run's hard deadline (scripts/coding-deadline.sh kills the account at limits.timeoutMinutes;
@@ -67,18 +70,51 @@ for _ in $(seq 1 50); do [[ -s "$RUN_DIRECTORY/proxy.port" ]] && break; sleep 0.
 PORT="$(tr -d '\n' < "$RUN_DIRECTORY/proxy.port")"
 [[ "$PORT" =~ ^[1-9][0-9]{0,4}$ ]]
 
-bash "$GITHUB_ACTION_PATH/scripts/claude-network.sh" "$PORT" "$HARNESS_LOOPBACK"
+# Package registries: the registry proxy (runner account, 127.0.0.1) and the worker's npm and Maven configuration
+# pointing at it. Without registries the worker stays offline (npm_config_offline).
+REGISTRY_PORT=""; REGISTRY_ENV=(npm_config_offline=true)
+if [[ -n "$REGISTRIES" ]]; then
+  HARNESS_REGISTRY_PORT_FILE="$RUN_DIRECTORY/registry-proxy.port" HARNESS_REGISTRIES="$REGISTRIES" \
+    setsid node "$GITHUB_ACTION_PATH/dist/registry-proxy.js" </dev/null >"$RUN_DIRECTORY/registry-proxy.log" 2>&1 &
+  echo "$!" > "$RUN_DIRECTORY/registry-proxy.pid"
+  unset HARNESS_PACKAGES_TOKEN
+  for _ in $(seq 1 50); do [[ -s "$RUN_DIRECTORY/registry-proxy.port" ]] && break; sleep 0.2; done
+  REGISTRY_PORT="$(tr -d '\n' < "$RUN_DIRECTORY/registry-proxy.port")"
+  [[ "$REGISTRY_PORT" =~ ^[1-9][0-9]{0,4}$ ]]
+  REGISTRY="http://127.0.0.1:$REGISTRY_PORT"
+  REGISTRY_ENV=()
+  if [[ ",$REGISTRIES," == *,registry.npmjs.org,* ]]; then
+    # Environment settings win over the checkout's .npmrc; lockfile URLs on registry.npmjs.org are rewritten too.
+    REGISTRY_ENV+=(npm_config_registry="$REGISTRY/registry.npmjs.org/" npm_config_replace_registry_host=always npm_config_audit=false)
+  else
+    REGISTRY_ENV+=(npm_config_offline=true)
+  fi
+  if [[ ",$REGISTRIES," == *,repo.maven.apache.org,* ]]; then REGISTRY_ENV+=(MVNW_REPOURL="$REGISTRY/repo.maven.apache.org/maven2"); fi
+  HARNESS_REGISTRIES="$REGISTRIES" node "$GITHUB_ACTION_PATH/dist/registry-proxy.js" maven-settings "$TARGET" "$REGISTRY_PORT" > "$RUN_DIRECTORY/maven-settings.xml"
+  sudo install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 755 "$HOME_DIRECTORY/.m2"
+  sudo install -o root -g "$ACCOUNT" -m 644 "$RUN_DIRECTORY/maven-settings.xml" "$HOME_DIRECTORY/.m2/settings.xml"
+  echo "Package registries through the harness proxy: $REGISTRIES"
+fi
+unset HARNESS_PACKAGES_TOKEN
+
+bash "$GITHUB_ACTION_PATH/scripts/claude-network.sh" "$PORT" "$HARNESS_LOOPBACK" "$REGISTRY_PORT"
 
 # Preflight: the worker reaches the proxy, but not the API host or any other address directly.
 API_ADDRESS="$(getent ahostsv4 api.anthropic.com | awk 'NR==1 { print $1 }')"
 worker() { sudo -n setpriv --reuid="$ACCOUNT" --regid="$ACCOUNT" --clear-groups --no-new-privs --bounding-set=-all \
   --inh-caps=-all --ambient-caps=-all env -i PATH="$PATH" HOME="$HOME_DIRECTORY" "$@"; }
 worker timeout 5 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$PORT"
-for address in "$API_ADDRESS" 1.1.1.1; do
+for address in "$API_ADDRESS" "$(getent ahostsv4 registry.npmjs.org | awk 'NR==1 { print $1 }')" 1.1.1.1; do
   if [[ -n "$address" ]] && worker timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/443"' _ "$address" 2>/dev/null; then
     echo "Network isolation of the Claude worker failed" >&2; exit 1
   fi
 done
+# The registry proxy answers the worker, and refuses a host outside the allowlist.
+if [[ -n "$REGISTRY_PORT" ]]; then
+  worker timeout 5 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$REGISTRY_PORT"
+  REFUSED="$(worker timeout 10 curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$REGISTRY_PORT/example.com/" || true)"
+  if [[ "$REFUSED" != 403 ]]; then echo "The registry proxy did not refuse a host outside the allowlist ($REFUSED)" >&2; exit 1; fi
+fi
 
 STREAM="$RUN_DIRECTORY/claude-stream.jsonl"
 # The graceful end: a watchdog in its own session, stopped as soon as Claude Code exits on its own. It first records
@@ -96,7 +132,7 @@ set +e
   ANTHROPIC_BASE_URL="http://127.0.0.1:$PORT" "${CREDENTIAL[@]}" \
   DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
   BASH_DEFAULT_TIMEOUT_MS="$BASH_DEFAULT_TIMEOUT_MS" BASH_MAX_TIMEOUT_MS="$BASH_MAX_TIMEOUT_MS" \
-  NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_offline=true \
+  NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false "${REGISTRY_ENV[@]}" \
   "$CLAUDE" --print --model "$HARNESS_MODEL" --effort "$HARNESS_EFFORT" "${BUDGET[@]}" \
     --permission-mode bypassPermissions --setting-sources user --settings "$RUN_DIRECTORY/claude-settings.json" \
     --strict-mcp-config --disallowedTools WebFetch WebSearch \
@@ -132,4 +168,9 @@ if [[ "$STATUS" -ne 0 ]] || ! jq -e '.is_error == false and has("structured_outp
     echo "diagnosis: no result line; last stream events: $(jq -r '.type + (if .subtype then "/" + .subtype else "" end)' "$STREAM" 2>/dev/null | tail -n 5 | tr '\n' ' ')"
   fi
   grep -E '^(Upstream|Refused)' "$RUN_DIRECTORY/proxy.log" 2>/dev/null | tail -n 10 | cut -c1-500 | sed 's/^/diagnosis proxy: /' || true
+fi
+# What the registry proxy refused or could not reach: hosts and paths only, never a header or token.
+if [[ -s "$RUN_DIRECTORY/registry-proxy.log" ]]; then
+  echo "registry proxy: $(grep -cvE '^(Refused|Upstream)' "$RUN_DIRECTORY/registry-proxy.log" || true) requests passed"
+  grep -E '^(Refused|Upstream|Ignored|[45][0-9][0-9] )' "$RUN_DIRECTORY/registry-proxy.log" 2>/dev/null | tail -n 20 | cut -c1-300 | sed 's/^/registry proxy: /' || true
 fi

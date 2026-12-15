@@ -94,6 +94,9 @@ jobs:
         include:
           - credential: api-key
             scenario: deadline
+          # Package registries through the harness registry proxy: npm ci and Maven work, every other host stays closed.
+          - credential: api-key
+            scenario: registries
     permissions:
       contents: read
     steps:
