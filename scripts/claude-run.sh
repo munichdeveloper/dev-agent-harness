@@ -79,6 +79,12 @@ if [[ -n "$REGISTRIES" ]]; then
   echo "$!" > "$RUN_DIRECTORY/registry-proxy.pid"
   unset HARNESS_PACKAGES_TOKEN
   for _ in $(seq 1 50); do [[ -s "$RUN_DIRECTORY/registry-proxy.port" ]] && break; sleep 0.2; done
+  if [[ ! -s "$RUN_DIRECTORY/registry-proxy.port" ]]; then
+    # The proxy's own log (its error messages, never the token) names the cause in the job log.
+    echo "The registry proxy did not start within 10 s; registry-proxy.log:" >&2
+    head -c 4000 "$RUN_DIRECTORY/registry-proxy.log" >&2 || true
+    exit 1
+  fi
   REGISTRY_PORT="$(tr -d '\n' < "$RUN_DIRECTORY/registry-proxy.port")"
   [[ "$REGISTRY_PORT" =~ ^[1-9][0-9]{0,4}$ ]]
   REGISTRY="http://127.0.0.1:$REGISTRY_PORT"
