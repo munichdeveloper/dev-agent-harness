@@ -38,7 +38,7 @@ HARNESS_REQUEST="$(node --input-type=module -e '
     limits:{timeoutMinutes:5,maxFiles:100,maxPatchBytes:5000000,maxCostUsd:5}}));')"; export HARNESS_REQUEST
 if [[ "$SCENARIO" == registries ]]; then
   export HARNESS_REGISTRIES=registry.npmjs.org,repo.maven.apache.org,repo1.maven.org,maven.pkg.github.com,npm.pkg.github.com
-  export HARNESS_PACKAGES_USER=fixture HARNESS_PACKAGES_TOKEN=ghs_fixture-not-a-real-token-0123456789
+  export HARNESS_PACKAGES_USER=fixture HARNESS_PACKAGES_TOKEN="ghs_fixture_$(printf 'not-a-real-token%.0s' {1..32})"
 fi
 GITHUB_OUTPUT="$RUNNER_TEMP/prepare-output" node dist/coding-cli.js prepare
 grep -qx 'account=claude-worker' "$RUNNER_TEMP/prepare-output"

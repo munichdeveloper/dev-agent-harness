@@ -127,7 +127,8 @@ export function registryProxyOptions(env: Record<string, string | undefined>): R
   if (!hosts.length) throw new Error('No allowed registry');
   if (ignored.length) console.log(`Ignored registries outside the allowlist: ${ignored.join(', ')}`);
   const token = env.HARNESS_PACKAGES_TOKEN ?? '', user = env.HARNESS_PACKAGES_USER ?? '';
-  if (token && !/^[\x21-\x7e]{20,300}$/.test(token)) throw new Error('Packages token rejected');
+  // GitHub App installation tokens (also the job token) are stateless JWTs of about 520 characters since October 2026.
+  if (token && !/^[\x21-\x7e]{20,4096}$/.test(token)) throw new Error('Packages token rejected');
   if (token && !/^[A-Za-z0-9._[\]-]{1,100}$/.test(user)) throw new Error('Packages user rejected');
   const credential = token ? { credential: { user, token } } : {};
   if (!env.HARNESS_REGISTRY_UPSTREAM) return { hosts, ...credential };
@@ -197,5 +198,9 @@ async function main() {
   if (!address || typeof address === 'string') throw new Error('Registry proxy address unavailable');
   writeFileSync(portFile, `${address.port}\n`, { flag: 'wx', mode: 0o644 });
 }
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main().catch(() => { console.error('Registry proxy failed'); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main().catch((error: unknown) => {
+  // The messages are the proxy's own (never the token); printed so the run log names the cause.
+  const reason = error instanceof Error ? error.message.replace(/[^\x20-\x7e]+/g, ' ').slice(0, 200) : 'unknown error';
+  console.error(`Registry proxy failed: ${reason}`); process.exitCode = 1;
+});
 /* c8 ignore stop */

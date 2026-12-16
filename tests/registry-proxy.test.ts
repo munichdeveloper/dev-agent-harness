@@ -53,6 +53,10 @@ it('logs status, method, host and path start, without query or control character
 it('reads its configuration from the environment only in the expected shape', () => {
   expect(registryProxyOptions({ HARNESS_REGISTRIES: 'registry.npmjs.org' })).toEqual({ hosts: ['registry.npmjs.org'] });
   expect(registryProxyOptions({ HARNESS_REGISTRIES: 'maven.pkg.github.com', HARNESS_PACKAGES_TOKEN: token, HARNESS_PACKAGES_USER: 'actor[bot]' }).credential).toEqual({ user: 'actor[bot]', token });
+  // A stateless installation token (ghs_<app id>_<JWT>, about 520 characters) is accepted.
+  const statelessToken = `ghs_123456_${'header'.repeat(3)}.${'a'.repeat(400)}.${'b'.repeat(90)}`;
+  expect(registryProxyOptions({ HARNESS_REGISTRIES: 'npm.pkg.github.com', HARNESS_PACKAGES_TOKEN: statelessToken, HARNESS_PACKAGES_USER: 'app-name[bot]' }).credential).toEqual({ user: 'app-name[bot]', token: statelessToken });
+  expect(() => registryProxyOptions({ HARNESS_REGISTRIES: 'registry.npmjs.org', HARNESS_PACKAGES_TOKEN: 'x'.repeat(4097), HARNESS_PACKAGES_USER: 'a' })).toThrow('token');
   expect(() => registryProxyOptions({ HARNESS_REGISTRIES: 'example.com' })).toThrow('No allowed registry');
   expect(() => registryProxyOptions({ HARNESS_REGISTRIES: 'registry.npmjs.org', HARNESS_PACKAGES_TOKEN: 'short', HARNESS_PACKAGES_USER: 'a' })).toThrow('token');
   expect(() => registryProxyOptions({ HARNESS_REGISTRIES: 'registry.npmjs.org', HARNESS_PACKAGES_TOKEN: token, HARNESS_PACKAGES_USER: 'a b' })).toThrow('user');
