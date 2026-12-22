@@ -187,7 +187,7 @@ runs:
         HARNESS_BUDGET_USD: ${{ steps.prepare.outputs.budget }}
         HARNESS_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         HARNESS_CLAUDE_OAUTH_TOKEN: ${{ inputs.claude-oauth-token }}
-        CLAUDE_CODE_VERSION: '2.1.318'
+        CLAUDE_CODE_VERSION: '2.1.355'
       run: bash "$GITHUB_ACTION_PATH/scripts/claude-run.sh"
     - name: Resolve package-lock.json after a dependency change
       shell: bash

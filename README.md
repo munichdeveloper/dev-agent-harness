@@ -86,7 +86,7 @@ counts against the subscription's usage limits. Upstream errors (usage limit, ex
 
 A request with `worker: "claude"` runs the pinned Claude Code CLI (`@anthropic-ai/claude-code`, version in
 `action.yml`) in print mode as the separate non-sudo account `claude-worker`, with the request's `model`
-(`claude-…`, for example `claude-opus-5-5` or `claude-sonnet-5-5`) and `effort` (`low` to `max`; `max` is Claude only).
+(`claude-…`, for example `claude-opus-5-6` or `claude-sonnet-5-6`) and `effort` (`low` to `max`; `max` is Claude only).
 The caller passes `anthropic-api-key`, or instead `claude-oauth-token`, the long-lived OAuth token of a Claude
 subscription (`claude setup-token`); `openai-api-key` is then not needed, and the reverse for Codex. Passing both
 Claude credentials fails the run. With the OAuth token Claude Code runs in OAuth mode against the proxy, which sends

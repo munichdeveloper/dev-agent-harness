@@ -12,7 +12,7 @@ export GITHUB_ACTION_PATH="$PWD"
 export HARNESS_EXECUTION_ID=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 export HARNESS_WORKSPACE="$RUNNER_TEMP/claude-run-target" TARGET="$RUNNER_TEMP/claude-run-target"
 export RUN_DIRECTORY="$RUNNER_TEMP/harness-$HARNESS_EXECUTION_ID"
-export HARNESS_ACCOUNT=claude-worker CLAUDE_CODE_VERSION=2.1.318 HARNESS_MODEL=claude-opus-5-5 HARNESS_EFFORT=high HARNESS_LOOPBACK=false
+export HARNESS_ACCOUNT=claude-worker CLAUDE_CODE_VERSION=2.1.355 HARNESS_MODEL=claude-opus-5-6 HARNESS_EFFORT=high HARNESS_LOOPBACK=false
 STAND_IN="$RUNNER_TEMP/stand-in"; mkdir -p "$STAND_IN"; : > "$STAND_IN/requests.jsonl"
 node scripts/fixtures/claude/stand-in-api.mjs "$STAND_IN/requests.jsonl" "$STAND_IN/port" "$SCENARIO" </dev/null >/dev/null 2>&1 &
 STAND_IN_PID=$!; trap 'kill "$STAND_IN_PID" 2>/dev/null || true' EXIT
@@ -34,7 +34,7 @@ BASE_SHA="$(git -C "$TARGET" rev-parse HEAD)"; export BASE_SHA
 HARNESS_REQUEST="$(node --input-type=module -e '
   console.log(JSON.stringify({contractVersion:"3.0", executionId:process.env.HARNESS_EXECUTION_ID, worker:"claude",
     task:{id:"fixture:1",version:"b".repeat(64),description:"Stand-in run",acceptanceCriteria:["Collected"],contextReferences:[]},
-    allowedActions:["edit_workspace","run_commands"],baseSha:process.env.BASE_SHA, model:"claude-opus-5-5",effort:"high",
+    allowedActions:["edit_workspace","run_commands"],baseSha:process.env.BASE_SHA, model:"claude-opus-5-6",effort:"high",
     limits:{timeoutMinutes:5,maxFiles:100,maxPatchBytes:5000000,maxCostUsd:5}}));')"; export HARNESS_REQUEST
 if [[ "$SCENARIO" == registries ]]; then
   export HARNESS_REGISTRIES=registry.npmjs.org,repo.maven.apache.org,repo1.maven.org,maven.pkg.github.com,npm.pkg.github.com
