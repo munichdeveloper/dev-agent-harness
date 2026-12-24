@@ -122,7 +122,8 @@ node --input-type=module -e '
   for (const r of requests) {
     if (oauth) { assert.equal(r.key, undefined); assert.equal(r.authorization, "Bearer " + secret); assert(r.beta.split(",").includes("oauth-2025-04-20")); }
     else { assert.equal(r.key, secret); assert.equal(r.authorization, null); }
-    assert(!r.tools.includes("WebFetch") && !r.tools.includes("WebSearch")); }' "$STAND_IN/requests.jsonl" "${HARNESS_TEST_CREDENTIAL:-api-key}"
+    // Claude Code adds StructuredOutput for the result schema and a placeholder of its own.
+    assert.deepEqual(r.tools.filter(t => !["StructuredOutput", "DeferredToolPlaceholder"].includes(t)).sort(), ["Bash", "Edit", "Read", "Write"]); }' "$STAND_IN/requests.jsonl" "${HARNESS_TEST_CREDENTIAL:-api-key}"
 test ! -e /tmp/claude-hook-ran
 test ! -e /tmp/claude-mcp-ran
 if sudo iptables -w -S HARNESS_CLAUDE 2>/dev/null; then echo "Network chain left behind" >&2; exit 1; fi

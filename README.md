@@ -114,7 +114,9 @@ not a charge.
   The proxy logs status, host and path of each request. The Codex worker stays offline with `registries` for now.
 - **Checkout configuration**: `--setting-sources user`, `--settings` from the run directory with all hooks disabled,
   and `--strict-mcp-config` keep the checkout's `.claude/settings*.json` hooks and `.mcp.json` servers from loading;
-  `CLAUDE.md` is still read. `WebFetch` and `WebSearch` are disallowed.
+  its `CLAUDE.md` is not loaded either, the prompt tells the worker to read the project instructions.
+- **Tools**: `--tools` limits the worker to `Bash`, `Read`, `Edit` and `Write` (plus `StructuredOutput` for the result),
+  because every tool definition is sent with each request. `WebFetch` and `WebSearch` stay disallowed.
 - **Result**: the runner captures the stream (`--output-format stream-json --json-schema`) outside the worker's reach,
   logs only the names of the tools used, and collection validates the final structured output like the Codex message.
 
