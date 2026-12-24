@@ -82,7 +82,7 @@ it('runs either Codex or Claude Code, each with its own credential and account',
     if (!step.uses?.startsWith('openai/codex-action@')) expect(text).not.toContain('inputs.openai-api-key }}');
   }
   const script = await readFile('scripts/claude-run.sh', 'utf8');
-  for (const part of ['--strict-mcp-config', '--disallowedTools WebFetch WebSearch', '--setting-sources user', 'unset HARNESS_ANTHROPIC_API_KEY',
+  for (const part of ['--strict-mcp-config', '--tools "$TOOLS"', 'TOOLS=Bash,Read,Edit,Write\n', '--disallowedTools WebFetch WebSearch', '--setting-sources user', 'unset HARNESS_ANTHROPIC_API_KEY',
     'ANTHROPIC_API_KEY=harness-proxy-placeholder', 'Network isolation of the Claude worker failed']) expect(script).toContain(part);
 });
 it('reads the key and allows only a loopback stand-in as upstream', () => {

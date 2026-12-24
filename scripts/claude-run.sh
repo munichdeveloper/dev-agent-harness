@@ -53,7 +53,8 @@ npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERS
 CLAUDE="$(command -v claude)"
 
 # Settings passed with --settings (highest precedence below managed settings); project settings, hooks and MCP servers
-# of the checkout are not loaded, CLAUDE.md is.
+# of the checkout are not loaded. With --setting-sources user its CLAUDE.md is not loaded either; the prompt tells the
+# worker to read the project instructions.
 node -e '
   const settings = { permissions: { deny: ["WebFetch", "WebSearch"] }, disableAllHooks: true,
     env: { DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
@@ -122,6 +123,9 @@ if [[ -n "$REGISTRY_PORT" ]]; then
   if [[ "$REFUSED" != 403 ]]; then echo "The registry proxy did not refuse a host outside the allowlist ($REFUSED)" >&2; exit 1; fi
 fi
 
+# The only built-in tools the worker gets (StructuredOutput comes with --json-schema). Every tool definition is sent with
+# each request; subagents, workflows, skills and scheduling are of no use in this sandbox (#18).
+TOOLS=Bash,Read,Edit,Write
 STREAM="$RUN_DIRECTORY/claude-stream.jsonl"
 # The graceful end: a watchdog in its own session, stopped as soon as Claude Code exits on its own. It first records
 # the tool call still running (deadline.json, read from the stream before anything is stopped, since a stopped command
@@ -141,7 +145,7 @@ set +e
   NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false "${REGISTRY_ENV[@]}" \
   "$CLAUDE" --print --model "$HARNESS_MODEL" --effort "$HARNESS_EFFORT" "${BUDGET[@]}" \
     --permission-mode bypassPermissions --setting-sources user --settings "$RUN_DIRECTORY/claude-settings.json" \
-    --strict-mcp-config --disallowedTools WebFetch WebSearch \
+    --strict-mcp-config --tools "$TOOLS" --disallowedTools WebFetch WebSearch \
     --output-format stream-json --verbose --json-schema "$(cat "$RUN_DIRECTORY/message.schema.json")" \
     < "$RUN_DIRECTORY/prompt.txt" > "$STREAM")
 STATUS=$?
