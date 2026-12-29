@@ -28,7 +28,7 @@ also applies a hard subprocess deadline. This runtime is not an OS sandbox for
 arbitrary hostile code. The test CLI requires no GitHub or OpenAI credentials.
 
 The root composite Action executes one real **Codex** coding request on a disposable
-Linux runner. It pins the official `openai/codex-action` and Codex CLI 0.167.0,
+Linux runner. It pins the official `openai/codex-action` and Codex CLI 0.180.0,
 runs with the `:workspace` permission profile as a separate non-sudo account, and
 passes the OpenAI key only to the official Responses API proxy. A per-run watchdog
 enforces the requested deadline. The caller must also set a job timeout (35 minutes

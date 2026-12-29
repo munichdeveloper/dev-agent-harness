@@ -23,7 +23,7 @@ bash scripts/coding-home.sh
 # Bubblewrap prerequisite on hosted Ubuntu images; the pinned Codex Action sets the same values later.
 sudo sysctl -qw kernel.unprivileged_userns_clone=1 2>/dev/null || true
 sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null || true
-npm install -g @openai/codex@0.167.0
+npm install -g @openai/codex@0.180.0
 # Control: with a Codex home that lacks the entry, a real codex exec trusts the checkout and starts the server.
 CODEX_HOME="$CONTROL_HOME" node scripts/test-loopback-exec.mjs
 sudo test -e "$MARKERS/started"

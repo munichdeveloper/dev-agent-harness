@@ -142,7 +142,7 @@ runs:
       shell: bash
       env:
         TARGET: ${{ inputs.workspace }}
-        CODEX_VERSION: '0.167.0' # keep equal to codex-version below
+        CODEX_VERSION: '0.180.0' # keep equal to codex-version below
       run: bash "$GITHUB_ACTION_PATH/scripts/coding-loopback.sh"
     # ChatGPT subscription: the Codex Action's proxy gets a placeholder key and forwards to this proxy, which holds the token.
     - name: Start the ChatGPT credential proxy
@@ -159,7 +159,7 @@ runs:
       with:
         openai-api-key: ${{ inputs.chatgpt-access-token != '' && 'harness-proxy-placeholder' || inputs.openai-api-key }}
         responses-api-endpoint: ${{ steps.chatgpt.outputs.endpoint }}
-        codex-version: '0.167.0'
+        codex-version: '0.180.0'
         model: ${{ steps.prepare.outputs.model }}
         effort: ${{ steps.prepare.outputs.effort }}
         permission-profile: ${{ steps.prepare.outputs.profile }}
