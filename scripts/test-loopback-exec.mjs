@@ -67,7 +67,7 @@ const server = createServer((request, response) => {
 }).listen(0, '127.0.0.1', () => {
   const provider = key => `model_providers.mock.${key}`;
   spawn('sudo', ['-u', 'codex-worker', 'env', 'HOME=/home/codex-worker', `CODEX_HOME=${home}`, `PATH=${process.env.PATH}`,
-    'codex', 'exec', '--skip-git-repo-check', '--cd', process.env.TARGET, '--model', process.env.MODEL ?? 'gpt-6.1-sol', '-c', `default_permissions="${profile}"`,
+    'codex', 'exec', ...(process.env.CODEX_TRUST === 'true' ? ['--trust'] : []), '--skip-git-repo-check', '--cd', process.env.TARGET, '--model', process.env.MODEL ?? 'gpt-6.1-sol', '-c', `default_permissions="${profile}"`,
     '-c', 'model_provider="mock"', '-c', `${provider('name')}="mock"`, '-c', `${provider('wire_api')}="responses"`,
     '-c', `${provider('base_url')}="http://127.0.0.1:${server.address().port}/v1"`, 'probe'], { stdio: ['ignore', 'inherit', 'inherit'] })
     .on('exit', status => {

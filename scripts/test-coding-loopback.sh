@@ -3,7 +3,7 @@ set -euo pipefail
 export GITHUB_ACTION_PATH="$PWD"
 export TARGET="$RUNNER_TEMP/coding-loopback-target"
 export HARNESS_BROWSER_CACHE="$RUNNER_TEMP/coding-loopback-browsers"
-export CODEX_VERSION=0.167.0
+export CODEX_VERSION=0.180.0
 refused() { if "$@"; then echo "Unexpectedly allowed: $*" >&2; exit 1; fi; }
 mkdir -p "$TARGET" "$HARNESS_BROWSER_CACHE"
 echo browser > "$HARNESS_BROWSER_CACHE/marker"

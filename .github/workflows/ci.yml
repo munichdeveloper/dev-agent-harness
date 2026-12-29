@@ -31,7 +31,7 @@ jobs:
         uses: openai/codex-action@1d82a3dba7c7988ec71ecae1ed5b8e8db96495c5
         with:
           openai-api-key: ci-fixture-not-a-real-api-key
-          codex-version: '0.167.0'
+          codex-version: '0.180.0'
           safety-strategy: unprivileged-user
           codex-user: codex-worker
       - name: Verify proxy server info permissions and merged configuration
@@ -73,7 +73,7 @@ jobs:
         uses: openai/codex-action@1d82a3dba7c7988ec71ecae1ed5b8e8db96495c5
         with:
           openai-api-key: ci-fixture-not-a-real-api-key
-          codex-version: '0.167.0'
+          codex-version: '0.180.0'
           safety-strategy: unprivileged-user
           codex-user: codex-worker
       - name: Verify proxy server info permissions and merged configuration

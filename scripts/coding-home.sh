@@ -8,6 +8,9 @@ CODEX_HOME=/home/codex-worker/.codex
 [[ "$TARGET" == "$(realpath -e -- "$TARGET")" && "$TARGET" =~ ^[A-Za-z0-9._/-]+$ ]]
 sudo install -d -o codex-worker -g codex-worker -m 755 "$CODEX_HOME"
 {
+  # No one can answer an approval request here. For an untrusted checkout Codex 0.180.0 would
+  # otherwise ask before a command and refuse it. The permission profile still confines every command.
+  printf 'approval_policy = "never"\n\n'
   if [[ "$HARNESS_PROFILE" == harness-loopback ]]; then cat "$GITHUB_ACTION_PATH/scripts/loopback.config.toml"; echo; fi
   printf '[projects."%s"]\ntrust_level = "untrusted"\n' "$TARGET"
 } | sudo tee "$CODEX_HOME/config.toml" >/dev/null
